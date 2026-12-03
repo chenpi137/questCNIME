@@ -328,6 +328,10 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
 
     @Override
     public void onDestroy() {
+        if (clipboardRepository != null) {
+            // Repository 是静态单例；不清监听会一直持有本 Service。
+            clipboardRepository.setListener(null);
+        }
         if (clipboardMonitor != null) {
             clipboardMonitor.stop();
         }
@@ -352,6 +356,7 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
     @Override
     public void onWindowHidden() {
         hideScrubber();
+        clearClipboardRows();
         super.onWindowHidden();
     }
 
@@ -931,6 +936,20 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
         if (clipboardPanel != null) {
             clipboardPanel.setVisibility(View.GONE);
         }
+        clearClipboardRows();
+        if (clipboardScroll != null) {
+            clipboardScroll.scrollTo(0, 0);
+        }
+    }
+
+    /** 面板关闭后释放已渲染的行 View；下次打开重新分页加载。 */
+    private void clearClipboardRows() {
+        if (clipboardList != null) {
+            clipboardList.removeAllViews();
+        }
+        clipboardFooter = null;
+        clipboardShown = 0;
+        clipboardTotal = 0;
     }
 
     private void resetFunctionPanels() {
@@ -943,6 +962,7 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
         if (clipboardPanel != null) {
             clipboardPanel.setVisibility(View.GONE);
         }
+        clearClipboardRows();
     }
 
     private TextView makeReadoutText() {

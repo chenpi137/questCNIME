@@ -37,6 +37,11 @@
 - `build.sh` 继续使用手工 aapt2/javac/d8，无 Gradle；二进制与 jar 不入库
 - 第三方许可证已更新
 
+### 修复
+
+- 修复静态 Repository 持有输入法 Service 回调的引用泄漏
+- 关闭剪切板面板或输入法窗口隐藏时释放列表行 View，避免长期占用内存
+
 ### 验证
 
 - `./build.sh` 通过，APK 已安装到 Quest
