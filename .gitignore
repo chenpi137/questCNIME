@@ -11,6 +11,7 @@
 
 # Prebuilt native libraries are fetched, not committed
 /libs/arm64-v8a/*.so
+/libs/sqlcipher/
 /.cache/
 
 # Local research / verification artifacts
@@ -18,6 +19,9 @@
 /refs/
 *.dll
 *.log
+
+# Local layout editor (dev tool, not part of the app)
+/tools/layout-editor/
 
 # IDE / OS
 .idea/

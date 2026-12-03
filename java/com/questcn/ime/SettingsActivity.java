@@ -14,7 +14,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 /**
- * 设置主界面：高级设置 / 关于 / 检查更新。
+ * 设置主界面：高级设置 / 功能设置 / 关于 / 检查更新。
  *
  * 检查更新读取 GitHub 仓库最新 Release 的 tag_name，与本机 versionName 比较；
  * 只请求版本元数据，见 UpdateChecker。
@@ -57,6 +57,18 @@ public class SettingsActivity extends Activity {
                     }
                 }).view;
 
+        View featuresRow = Ui.settingsRow(this,
+                R.drawable.ic_info_circle_24,
+                getString(R.string.settings_features), null,
+                false, false,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        startActivity(new Intent(SettingsActivity.this,
+                                FeatureSettingsActivity.class));
+                    }
+                }).view;
+
         View aboutRow = Ui.settingsRow(this,
                 R.drawable.ic_info_circle_24,
                 getString(R.string.settings_about), null,
@@ -81,7 +93,7 @@ public class SettingsActivity extends Activity {
                 });
 
         LinearLayout group = Ui.rowGroup(this,
-                new View[]{advancedRow, aboutRow, updateRow.view});
+                new View[]{advancedRow, featuresRow, aboutRow, updateRow.view});
         page.body.addView(group, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));

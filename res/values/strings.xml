@@ -9,6 +9,12 @@
     <string name="hint_en">English</string>
     <string name="loading_dict">词库加载中…</string>
     <string name="dict_ready">词库已就绪</string>
+    <string name="readout_function">功能</string>
+    <string name="clipboard_title">剪切板</string>
+    <string name="clipboard_count">%1$d/%2$d</string>
+    <string name="clipboard_empty">暂无剪贴板内容</string>
+    <string name="clipboard_disabled">剪贴板未启用</string>
+    <string name="clipboard_unavailable">剪贴板暂不可用</string>
     <string name="settings_title">Quest 中文输入法</string>
     <string name="settings_body">这是独立安装的中文输入法，键盘布局与 Quest 原生 VrShell 键盘一致，中文候选由 Rime/雾凇拼音核心提供。\n\n首次启动会通过引导页完成：同意协议、启用输入法、初始化词库、选择输入法。\n\n启用步骤：\n1. 打开系统输入法设置，启用“Quest 中文输入法”。\n2. 在输入法选择中切换到本输入法。\n3. 在任意文本框聚焦后即可输入。\n\n按键说明：\n• 地球键：切换中英文。\n• 顶部灰色状态栏：左上角小标签显示拼音，下方显示候选词。\n• 长按字母键：弹出大写/小写/符号选择框，滑动选择后松手上屏。\n• 白色键盘键：切换输入法。\n• 空格：有候选时选第一个候选。\n• !123：符号页。\n• 齿轮：输入法设置。\n• ×：收起键盘。</string>
     <string name="rime_setup">Rime 核心诊断（高级）</string>
@@ -51,6 +57,7 @@
     <string name="oobe_missing_setup">请先启用输入法并完成词典初始化</string>
 
     <string name="settings_advanced">高级设置</string>
+    <string name="settings_features">功能设置</string>
     <string name="settings_about">关于</string>
     <string name="settings_update">检查更新</string>
     <string name="settings_screen_title">设置</string>
@@ -60,6 +67,19 @@
     <string name="advanced_rime_subtitle">检测 RIME 词典状态，点击进入调试页</string>
     <string name="advanced_ime_title">打开输入法设置</string>
     <string name="advanced_ime_subtitle">点击打开安卓系统输入法设置，设置输入法。</string>
+
+    <string name="feature_caption_keyboard">键盘滑动输入设置</string>
+    <string name="feature_sliding_title">键盘滑动输入</string>
+    <string name="feature_sliding_subtitle">长按按键滑动输入，可以节省输入时间</string>
+    <string name="feature_sensitivity_title">滑动输入灵敏度</string>
+    <string name="feature_sensitivity_subtitle">设置滑动输入在按键内停留触发的灵敏度</string>
+    <string name="feature_sensitivity_value">1.2</string>
+    <string name="feature_caption_clipboard">剪切板设置</string>
+    <string name="feature_clipboard_title">剪切板启用</string>
+    <string name="feature_clipboard_subtitle">是否启用剪切板</string>
+    <string name="feature_clipboard_count_title">剪切板储存数量</string>
+    <string name="feature_clipboard_count_subtitle">设置剪切板储存数量</string>
+    <string name="feature_clipboard_count_value">500</string>
 
     <string name="about_title">关于</string>
     <string name="about_intro">Quest 中文输入法 %1$s\n\n面向 Meta Quest 的独立中文输入法，键盘布局参考 Quest 原生 VrShell，中文候选由本机 Rime / 雾凇拼音提供。本项目为个人学习与研究项目，与 Meta 无隶属关系。</string>

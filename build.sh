@@ -20,8 +20,9 @@ set -euo pipefail
 PROJ="$(cd "$(dirname "$0")" && pwd)"
 cd "$PROJ"
 
+CP_SEP=":"
 case "$(uname -s)" in
-    MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;;
+    MINGW*|MSYS*|CYGWIN*) EXE=".exe"; CP_SEP=";" ;;
     *) EXE="" ;;
 esac
 
@@ -100,12 +101,31 @@ if [ ! -d "assets/rime_ice" ] || [ ! -d "assets/rime_chinese" ]; then
     echo "ERROR: Rime assets are missing. Restore assets/ from the release source." >&2
     exit 1
 fi
-for lib in librime_jni.so libonnxruntime.so libcylm.so libc++_shared.so; do
+for lib in librime_jni.so libonnxruntime.so libcylm.so libc++_shared.so libsqlcipher.so; do
     if [ ! -f "libs/arm64-v8a/$lib" ]; then
         echo "ERROR: missing libs/arm64-v8a/$lib" >&2
-        echo "       Run ./scripts/fetch-libs.sh once (downloads CyIME prebuilt libs)." >&2
+        echo "       Run ./scripts/fetch-libs.sh and ./scripts/fetch-sqlcipher.sh first." >&2
         exit 1
     fi
+done
+
+SQLCIPHER_JARS=(
+    "libs/sqlcipher/sqlcipher-android.jar"
+    "libs/sqlcipher/androidx-sqlite.jar"
+    "libs/sqlcipher/androidx-annotation.jar"
+    "libs/sqlcipher/kotlin-stdlib.jar"
+)
+SQLCIPHER_CP=""
+for jar in "${SQLCIPHER_JARS[@]}"; do
+    if [ ! -f "$jar" ]; then
+        echo "ERROR: missing $jar" >&2
+        echo "       Run ./scripts/fetch-sqlcipher.sh once." >&2
+        exit 1
+    fi
+    if [ -n "$SQLCIPHER_CP" ]; then
+        SQLCIPHER_CP="$SQLCIPHER_CP$CP_SEP"
+    fi
+    SQLCIPHER_CP="$SQLCIPHER_CP$jar"
 done
 
 PYTHON=""
@@ -144,12 +164,14 @@ echo "[3/6] javac"
 find java build/gen -name "*.java" > build/sources.txt
 "$JAVAC" -encoding UTF-8 -source 8 -target 8 \
     -bootclasspath "$ANDROID_JAR" \
+    -classpath "$SQLCIPHER_CP" \
     -d build/classes @build/sources.txt
 
 echo "[4/6] d8"
 "$JAVA" -cp "$D8_JAR" com.android.tools.r8.D8 \
     --min-api 24 --lib "$ANDROID_JAR" --output build/dex \
-    $(find build/classes -name "*.class")
+    $(find build/classes -name "*.class") \
+    "${SQLCIPHER_JARS[@]}"
 
 echo "[5/6] package"
 "$PYTHON" -I - "$PROJ/build/unsigned.apk" "$PROJ/build/dex/classes.dex" "$PROJ" <<'PY'

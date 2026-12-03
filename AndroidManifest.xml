@@ -59,6 +59,12 @@
             android:label="@string/settings_advanced" />
 
         <activity
+            android:name=".FeatureSettingsActivity"
+            android:exported="false"
+            android:label="@string/settings_features"
+            android:windowSoftInputMode="stateHidden" />
+
+        <activity
             android:name=".AboutActivity"
             android:exported="false"
             android:label="@string/settings_about" />

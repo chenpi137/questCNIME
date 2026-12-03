@@ -18,15 +18,22 @@ Oculus and related marks are trademarks of their respective owners.
 | **ONNX Runtime** | MIT | Prebuilt `libonnxruntime.so` | https://github.com/microsoft/onnxruntime |
 | **LLVM libc++** | Apache-2.0 with LLVM exception | Prebuilt `libc++_shared.so` | https://libcxx.llvm.org |
 | **Android Open Source Project** | Apache-2.0 | Android platform APIs and input-method framework | https://source.android.com |
+| **SQLCipher for Android 4.21.0** | BSD-3-Clause | Encrypted clipboard database (`libsqlcipher.so` + `net.zetetic.database.sqlcipher`) | https://github.com/sqlcipher/sqlcipher-android |
+| **AndroidX SQLite 2.7.0** | Apache-2.0 | `androidx.sqlite.db.SupportSQLiteDatabase` interfaces used by SQLCipher | https://developer.android.com/jetpack/androidx/releases/sqlite |
+| **Kotlin standard library 2.2.10** | Apache-2.0 | Runtime dependency of SQLCipher for Android | https://kotlinlang.org |
 | **Meta Quest / VrShell** | Proprietary | Layout/behavior reference only; no VrShell APK, native library, audio sample or other proprietary binary is included in this repository | https://www.meta.com |
 
 ### Notes on prebuilt binaries
 
-The four arm64-v8a `.so` files are **not committed** to this repository. Run
-`./scripts/fetch-libs.sh` to download the official CyIME release APK and extract
-them locally. CyIME's corresponding source is available at the upstream link
-above. If you redistribute a built APK, you must comply with GPL-3.0, including
-making the corresponding source available.
+The four Rime arm64-v8a `.so` files are **not committed** to this repository.
+Run `./scripts/fetch-libs.sh` to download the official CyIME release APK and
+extract them locally. CyIME's corresponding source is available at the upstream
+link above. If you redistribute a built APK, you must comply with GPL-3.0,
+including making the corresponding source available.
+
+The SQLCipher jar, `libsqlcipher.so`, AndroidX SQLite and Kotlin runtime jars are
+also **not committed**. Run `./scripts/fetch-sqlcipher.sh` to download them from
+Maven Central / Google Maven locally.
 
 ### Notes on data files
 

@@ -1,11 +1,17 @@
 package com.questcn.ime;
 
+import android.animation.ArgbEvaluator;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.method.LinkMovementMethod;
@@ -13,11 +19,16 @@ import android.text.style.URLSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+
+import java.util.Locale;
 
 /**
  * 设置 / OOBE 的暗色界面工具箱。
@@ -229,6 +240,13 @@ final class Ui {
 
     static Row settingsRow(Context context, int iconRes, String label, String subtitle,
                            boolean top, boolean bottom, View.OnClickListener listener) {
+        return settingsRow(context, iconRes, label, subtitle, top, bottom, null, listener);
+    }
+
+    /** 一行设置项，trailing 是标题右侧的控件（开关、数值等）。 */
+    static Row settingsRow(Context context, int iconRes, String label, String subtitle,
+                           boolean top, boolean bottom, View trailing,
+                           View.OnClickListener listener) {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -263,6 +281,13 @@ final class Ui {
             labels.addView(sub, subLp);
         }
         row.addView(labels, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (trailing != null) {
+            LinearLayout.LayoutParams trailingLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            trailingLp.leftMargin = dp(context, 16);
+            row.addView(trailing, trailingLp);
+        }
 
         if (listener != null) {
             row.setClickable(true);
@@ -303,6 +328,376 @@ final class Ui {
         card.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return scroll;
+    }
+
+    // -------------------------------------------------------------- controls
+
+    /** 36x18dp 的胶囊开关：点击后轨道颜色和滑块位置做 160ms 动画。 */
+    static final class ToggleSwitch extends View {
+        interface OnCheckedChangeListener {
+            void onCheckedChanged(boolean checked);
+        }
+
+        private static final int TRACK_WIDTH_DP = 36;
+        private static final int TRACK_HEIGHT_DP = 18;
+        private static final int THUMB_DP = 14;
+        private static final int TRACK_OFF = 0xFF414141;
+        private static final long ANIMATION_MS = 160;
+
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final ArgbEvaluator argb = new ArgbEvaluator();
+        private ValueAnimator animator;
+        private OnCheckedChangeListener checkedListener;
+        private float progress;
+        private boolean checked;
+
+        ToggleSwitch(Context context) {
+            super(context);
+            setClickable(true);
+            setFocusable(true);
+            setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    setChecked(!checked);
+                    if (checkedListener != null) {
+                        checkedListener.onCheckedChanged(checked);
+                    }
+                }
+            });
+        }
+
+        boolean isChecked() {
+            return checked;
+        }
+
+        void setOnCheckedChangeListener(OnCheckedChangeListener listener) {
+            checkedListener = listener;
+        }
+
+        /** 初始化用：直接落到目标状态，不播放动画、不回调。 */
+        void setCheckedImmediate(boolean value) {
+            if (animator != null) {
+                animator.cancel();
+                animator = null;
+            }
+            checked = value;
+            progress = value ? 1f : 0f;
+            invalidate();
+        }
+
+        void setChecked(boolean value) {
+            if (checked == value && (animator == null || !animator.isRunning())) {
+                return;
+            }
+            checked = value;
+            float target = value ? 1f : 0f;
+            if (animator != null) {
+                animator.cancel();
+            }
+            animator = ValueAnimator.ofFloat(progress, target);
+            animator.setDuration(ANIMATION_MS);
+            animator.setInterpolator(new DecelerateInterpolator());
+            animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator animation) {
+                    progress = (float) animation.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            animator.start();
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            if (animator != null) {
+                animator.cancel();
+                animator = null;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            setMeasuredDimension(dp(getContext(), TRACK_WIDTH_DP),
+                    dp(getContext(), TRACK_HEIGHT_DP));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float width = getWidth();
+            float height = getHeight();
+            float radius = height / 2f;
+            paint.setColor((Integer) argb.evaluate(progress, TRACK_OFF, TEXT));
+            canvas.drawRoundRect(0, 0, width, height, radius, radius, paint);
+
+            float thumbRadius = dp(getContext(), THUMB_DP) / 2f;
+            float centerX = radius + progress * (width - 2 * radius);
+            paint.setColor((Integer) argb.evaluate(progress, TEXT, BG));
+            canvas.drawCircle(centerX, height / 2f, thumbRadius, paint);
+        }
+    }
+
+    static ToggleSwitch toggleSwitch(Context context) {
+        return new ToggleSwitch(context);
+    }
+
+    /** 52x28dp 的数值输入框：点击可调起输入法，只接受数字。 */
+    static final class ValueBox extends FrameLayout {
+        private static final int WIDTH_DP = 52;
+        private static final int HEIGHT_DP = 28;
+        private static final int BOX = 0xFF3B3B3B;
+        private static final int UNDERLINE = 0xFF575757;
+
+        final EditText field;
+
+        ValueBox(Context context, String value) {
+            super(context);
+            setBackground(rounded(BOX, dp(context, 6)));
+
+            field = new EditText(context);
+            field.setText(value);
+            field.setTextSize(14);
+            field.setTextColor(TEXT);
+            field.setGravity(Gravity.CENTER);
+            field.setBackground(null);
+            field.setIncludeFontPadding(false);
+            field.setPadding(0, 0, 0, dp(context, 2));
+            field.setSingleLine(true);
+            field.setInputType(InputType.TYPE_CLASS_NUMBER);
+            field.setImeOptions(EditorInfo.IME_ACTION_DONE);
+            field.setFilters(new InputFilter[]{
+                    new InputFilter.LengthFilter(4)
+            });
+            field.setSelectAllOnFocus(true);
+            addView(field, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            View underline = new View(context);
+            underline.setBackgroundColor(UNDERLINE);
+            FrameLayout.LayoutParams lineLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 2), Gravity.BOTTOM);
+            lineLp.leftMargin = dp(context, 5);
+            lineLp.rightMargin = dp(context, 5);
+            lineLp.bottomMargin = dp(context, 3);
+            addView(underline, lineLp);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int width = dp(getContext(), WIDTH_DP);
+            int height = dp(getContext(), HEIGHT_DP);
+            setMeasuredDimension(width, height);
+
+            // 固定尺寸，但子 View（EditText / 下划线）仍要按这个尺寸测量，
+            // 否则 EditText 会保持在 0x0，点不到也弹不出输入法。
+            int exactWidth = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY);
+            int exactHeight = MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY);
+            for (int i = 0; i < getChildCount(); i++) {
+                measureChildWithMargins(getChildAt(i), exactWidth, 0, exactHeight, 0);
+            }
+        }
+    }
+
+    static ValueBox valueBox(Context context, String value) {
+        return new ValueBox(context, value);
+    }
+
+    /** 灵敏度标尺：当前值居中放大，相邻档位与刻度随拖动滑过并向两端渐隐。 */
+    static final class SensitivityView extends View {
+        interface OnValueChangeListener {
+            void onValueChanged(float value);
+        }
+
+        static final float MIN_VALUE = 0.1f;
+        static final float MAX_VALUE = 2.0f;
+        private static final float STEP_VALUE = 0.1f;
+
+        private static final int WIDTH_DP = 56;
+        private static final int HEIGHT_DP = 34;
+        /** 相邻两个 0.1 档位之间的横向间距。 */
+        private static final int VALUE_PITCH_DP = 21;
+        /** 每档位之间画 4 根小刻度。 */
+        private static final int TICKS_PER_STEP = 4;
+        private static final int TEXT_BASELINE_DP = 17;
+        private static final long ANIMATION_MS = 150;
+
+        private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private ValueAnimator animator;
+        private OnValueChangeListener valueListener;
+        private float value;
+        /** 绘制用的连续位置，跟随 value 做滑动动画。 */
+        private float displayValue;
+
+        SensitivityView(Context context, String value) {
+            super(context);
+            this.value = snap(parse(value));
+            displayValue = this.value;
+            labelPaint.setColor(TEXT);
+            labelPaint.setTextAlign(Paint.Align.CENTER);
+            labelPaint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            tickPaint.setColor(0xFFB0B0B2);
+        }
+
+        float getValue() {
+            return value;
+        }
+
+        void setOnValueChangeListener(OnValueChangeListener listener) {
+            valueListener = listener;
+        }
+
+        void setValue(float newValue) {
+            float snapped = snap(newValue);
+            if (Math.abs(snapped - value) < 0.0001f) {
+                return;
+            }
+            value = snapped;
+            animateTo(snapped);
+            if (valueListener != null) {
+                valueListener.onValueChanged(value);
+            }
+        }
+
+        /** 按标尺位移拖动：标尺跟手，向右拖时数值变小。 */
+        void drag(float startValue, float dx) {
+            float pitch = VALUE_PITCH_DP * getResources().getDisplayMetrics().density;
+            setValue(startValue - dx / pitch * STEP_VALUE);
+        }
+
+        private void animateTo(float target) {
+            if (animator != null) {
+                animator.cancel();
+            }
+            animator = ValueAnimator.ofFloat(displayValue, target);
+            animator.setDuration(ANIMATION_MS);
+            animator.setInterpolator(new DecelerateInterpolator());
+            animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator animation) {
+                    displayValue = (float) animation.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            animator.start();
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            if (animator != null) {
+                animator.cancel();
+                animator = null;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        private static float parse(String text) {
+            try {
+                return Float.parseFloat(text);
+            } catch (NumberFormatException e) {
+                return 1.2f;
+            }
+        }
+
+        private static float snap(float raw) {
+            float snapped = Math.round(raw * 10f) / 10f;
+            return Math.max(MIN_VALUE, Math.min(MAX_VALUE, snapped));
+        }
+
+        private static String format(float value) {
+            return String.format(Locale.US, "%.1f", value);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            setMeasuredDimension(dp(getContext(), WIDTH_DP), dp(getContext(), HEIGHT_DP));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float width = getWidth();
+            float height = getHeight();
+            float density = getContext().getResources().getDisplayMetrics().density;
+            float scaled = getContext().getResources().getDisplayMetrics().scaledDensity;
+            float centerX = width / 2f;
+            float half = centerX;
+            float pitch = VALUE_PITCH_DP * density;
+            float tickPitch = pitch / TICKS_PER_STEP;
+            float baseline = TEXT_BASELINE_DP * density;
+            float tickBaseline = height - 2 * density;
+            float position = (displayValue - MIN_VALUE) / STEP_VALUE;
+            int maxIndex = Math.round((MAX_VALUE - MIN_VALUE) / STEP_VALUE);
+
+            // 档位数字：随 displayValue 连续移动，离中心越远字号越小、越透明。
+            for (int index = 0; index <= maxIndex; index++) {
+                float d = index - position;
+                float distance = Math.abs(d);
+                if (distance > 1.6f) {
+                    continue;
+                }
+                float x = centerX + d * pitch;
+                float fade = edgeFade(Math.abs(x - centerX), half);
+                if (fade <= 0f) {
+                    continue;
+                }
+                float sizeSp;
+                float alpha;
+                if (distance <= 1f) {
+                    sizeSp = 14f - 5f * distance;
+                    alpha = 1f - 0.5f * distance;
+                } else {
+                    float t = (distance - 1f) / 0.6f;
+                    sizeSp = 9f - 3f * t;
+                    alpha = 0.5f * Math.max(0f, 1f - t);
+                }
+                alpha *= fade;
+                if (alpha < 0.03f) {
+                    continue;
+                }
+                labelPaint.setTextSize(sizeSp * scaled);
+                labelPaint.setAlpha((int) (255 * alpha));
+                canvas.drawText(format(MIN_VALUE + index * STEP_VALUE), x, baseline, labelPaint);
+            }
+
+            // 刻度尺：同样随 displayValue 滑动，中心附近的刻度更高更亮。
+            float tickPosition = position * TICKS_PER_STEP;
+            int quarterCount = maxIndex * TICKS_PER_STEP;
+            float halfTick = density;
+            for (int k = 0; k <= quarterCount; k++) {
+                float dq = k - tickPosition;
+                float x = centerX + dq * tickPitch;
+                if (x < 0 || x > width) {
+                    continue;
+                }
+                float fade = edgeFade(Math.abs(x - centerX), half);
+                if (fade <= 0f) {
+                    continue;
+                }
+                float emphasis = Math.max(0f, 1f - Math.abs(dq) / 6f);
+                float tickHeight = ((k % TICKS_PER_STEP == 0) ? 5f
+                        : (k % 2 == 0 ? 3.5f : 2.5f)) + 2.5f * emphasis;
+                float alpha = (0.45f + 0.4f * emphasis) * fade;
+                tickPaint.setAlpha((int) (255 * alpha));
+                canvas.drawRect(x - halfTick, tickBaseline - tickHeight * density,
+                        x + halfTick, tickBaseline, tickPaint);
+            }
+        }
+
+        /** 中间区域不透明，靠近左右边缘时线性渐隐。 */
+        private static float edgeFade(float distance, float half) {
+            float fadeStart = half * 0.65f;
+            if (distance <= fadeStart) {
+                return 1f;
+            }
+            if (distance >= half) {
+                return 0f;
+            }
+            return 1f - (distance - fadeStart) / (half - fadeStart);
+        }
+    }
+
+    static SensitivityView sensitivityValue(Context context, String value) {
+        return new SensitivityView(context, value);
     }
 
     // --------------------------------------------------------------- buttons

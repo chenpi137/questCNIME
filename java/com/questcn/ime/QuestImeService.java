@@ -2,9 +2,11 @@ package com.questcn.ime;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.inputmethodservice.InputMethodService;
 import android.os.Handler;
 import android.os.Looper;
@@ -17,6 +19,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.ExtractedText;
@@ -25,7 +28,9 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -61,6 +66,11 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
 
     private static final int MAX_CANDIDATES = 24;
 
+    private static final String PREFS = "questcn_ime";
+    private static final String KEY_SLIDE_ENABLED = "slide_input_enabled";
+    private static final String KEY_SLIDE_HOLD_MS = "slide_input_hold_ms";
+    private static final int DEFAULT_SLIDE_HOLD_MS = 1200;
+
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final PinyinEngine engine = new PinyinEngine();
     private final StringBuilder composing = new StringBuilder();
@@ -77,10 +87,18 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
 
     private PanelRoot root;
     private KeyboardView keyboardView;
+    private View functionPanel;
+    private View clipboardPanel;
+    private LinearLayout clipboardList;
+    private TextView clipboardCount;
+    private ClipboardProgressView clipboardProgress;
+    private ClipboardRepository clipboardRepository;
+    private ClipboardMonitor clipboardMonitor;
     private VariantPopupView variantPopup;
     private CursorScrubberView cursorScrubber;
     private LinearLayout suggestionList;
     private HorizontalScrollView fieldScroll;
+    private View readoutFade;
     private LinearLayout inputRow;
     private TextView beforeText;
     private View caretView;
@@ -167,6 +185,19 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
     @Override
     public void onCreate() {
         super.onCreate();
+        clipboardRepository = ClipboardRepository.get(this);
+        clipboardMonitor = new ClipboardMonitor(this, clipboardRepository);
+        clipboardRepository.setListener(new ClipboardRepository.Listener() {
+            @Override
+            public void onClipboardChanged() {
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        refreshClipboardPanel();
+                    }
+                });
+            }
+        });
         engine.loadAsync(getApplicationContext(), new Runnable() {
             @Override
             public void run() {
@@ -216,6 +247,40 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
             }
         } catch (Exception ignored) {
         }
+        applySlideSettings();
+        applyClipboardSettings();
+    }
+
+    /** 每次显示键盘时重读滑动输入设置，设置页改完返回即可生效。 */
+    private void applySlideSettings() {
+        if (keyboardView == null) {
+            return;
+        }
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        boolean enabled = prefs.getBoolean(KEY_SLIDE_ENABLED, false);
+        int holdMs = prefs.getInt(KEY_SLIDE_HOLD_MS, DEFAULT_SLIDE_HOLD_MS);
+        holdMs = Math.max(100, Math.min(3000, holdMs));
+        keyboardView.setSlideInput(enabled, holdMs);
+    }
+
+    /** 应用剪贴板开关：开启时解锁并监听，关闭时释放连接、保留密钥和数据库。 */
+    private void applyClipboardSettings() {
+        if (clipboardRepository == null || clipboardMonitor == null) {
+            return;
+        }
+        if (clipboardRepository.isEnabled()) {
+            if (clipboardRepository.ensureReady()) {
+                // 设置里的最大条目可能刚改小，解锁后立即按上限裁剪。
+                clipboardRepository.trimNow();
+                clipboardMonitor.start();
+            } else {
+                clipboardMonitor.stop();
+            }
+        } else {
+            clipboardMonitor.stop();
+            clipboardRepository.close();
+        }
+        refreshClipboardPanel();
     }
 
     @Override
@@ -243,6 +308,9 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
         }
         updateLanguageUi();
         updateSuggestionPlaceholder();
+        applySlideSettings();
+        applyClipboardSettings();
+        resetFunctionPanels();
         if (DEBUG_DEMO) {
             composing.append("zh");
             InputConnection ic = getCurrentInputConnection();
@@ -251,6 +319,17 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
             }
             refreshCandidates();
         }
+    }
+
+    @Override
+    public void onDestroy() {
+        if (clipboardMonitor != null) {
+            clipboardMonitor.stop();
+        }
+        if (clipboardRepository != null) {
+            clipboardRepository.close();
+        }
+        super.onDestroy();
     }
 
     @Override
@@ -297,10 +376,20 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
         keyboardView = new KeyboardView(this);
         keyboardView.setListener(this);
         keyboardView.setKeyboard(Keyboard.load(this, keyboardRes));
+        applySlideSettings();
         LinearLayout.LayoutParams keyboardLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(KEYBOARD_HEIGHT_DP));
         keyboardLp.bottomMargin = dp(VERTICAL_MARGIN_DP);
         column.addView(keyboardView, keyboardLp);
+
+        functionPanel = buildFunctionPanel();
+        LinearLayout.LayoutParams functionLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(KEYBOARD_HEIGHT_DP));
+        functionLp.leftMargin = dp(8);
+        functionLp.rightMargin = dp(8);
+        functionLp.bottomMargin = dp(VERTICAL_MARGIN_DP);
+        functionPanel.setVisibility(View.GONE);
+        column.addView(functionPanel, functionLp);
 
         variantPopup = new VariantPopupView(this);
         root.addView(variantPopup, new FrameLayout.LayoutParams(
@@ -314,6 +403,16 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
         // 空格键位于最后一行（y=232dp 起）；滑轨底边停在它上方 8dp。
         scrubLp.topMargin = dp(152);
         root.addView(cursorScrubber, scrubLp);
+
+        clipboardPanel = buildClipboardPanel();
+        FrameLayout.LayoutParams clipboardLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        clipboardLp.leftMargin = dp(8);
+        clipboardLp.rightMargin = dp(8);
+        clipboardLp.topMargin = dp(8);
+        clipboardLp.bottomMargin = dp(8);
+        clipboardPanel.setVisibility(View.GONE);
+        root.addView(clipboardPanel, clipboardLp);
     }
 
     private View buildReadout() {
@@ -422,11 +521,358 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
         FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(32), Gravity.BOTTOM);
         scrollLp.leftMargin = dp(16);
-        scrollLp.rightMargin = dp(16);
+        // 右侧留出功能按钮和渐隐区的空间，长文本不会被图标盖住。
+        scrollLp.rightMargin = dp(48);
         scrollLp.bottomMargin = dp(4);
         bar.addView(fieldScroll, scrollLp);
 
+        fieldScroll.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+            @Override
+            public void onScrollChange(View v, int scrollX, int scrollY,
+                                       int oldScrollX, int oldScrollY) {
+                updateReadoutFade();
+            }
+        });
+        fieldScroll.getViewTreeObserver().addOnGlobalLayoutListener(
+                new ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override
+                    public void onGlobalLayout() {
+                        updateReadoutFade();
+                    }
+                });
+
+        // 文字超出可视区域时，在右侧渐隐到状态栏底色。
+        readoutFade = new View(this);
+        GradientDrawable fadeDrawable = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0x00333333, 0xFF333333});
+        readoutFade.setBackground(fadeDrawable);
+        readoutFade.setVisibility(View.INVISIBLE);
+        FrameLayout.LayoutParams fadeLp = new FrameLayout.LayoutParams(
+                dp(64), dp(32), Gravity.BOTTOM | Gravity.END);
+        fadeLp.rightMargin = dp(48);
+        fadeLp.bottomMargin = dp(4);
+        bar.addView(readoutFade, fadeLp);
+
+        // 功能按钮：先做 UI，面板与剪切板功能后续接入。
+        ImageView functionButton = new ImageView(this);
+        functionButton.setImageResource(R.drawable.ic_function_grid_24);
+        functionButton.setContentDescription(getString(R.string.readout_function));
+        functionButton.setClickable(true);
+        functionButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleFunctionPanel();
+            }
+        });
+        FrameLayout.LayoutParams functionLp = new FrameLayout.LayoutParams(
+                dp(24), dp(24), Gravity.BOTTOM | Gravity.END);
+        functionLp.rightMargin = dp(16);
+        functionLp.bottomMargin = dp(8);
+        bar.addView(functionButton, functionLp);
+
         return bar;
+    }
+
+    /** 根据输入框内容是否横向溢出，控制右侧渐隐的显隐。 */
+    private void updateReadoutFade() {
+        if (readoutFade == null || fieldScroll == null) {
+            return;
+        }
+        int target = fieldScroll.canScrollHorizontally(1)
+                ? View.VISIBLE : View.INVISIBLE;
+        if (readoutFade.getVisibility() != target) {
+            readoutFade.setVisibility(target);
+        }
+    }
+
+    private void postReadoutFadeUpdate() {
+        if (fieldScroll != null) {
+            fieldScroll.post(new Runnable() {
+                @Override
+                public void run() {
+                    updateReadoutFade();
+                }
+            });
+        }
+    }
+
+    // ------------------------------------------------------------- function ui
+
+    /** 网格按钮打开的功能选择面板；目前只有剪切板入口。 */
+    private View buildFunctionPanel() {
+        FrameLayout panel = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF232323);
+        bg.setCornerRadius(dp(16));
+        panel.setBackground(bg);
+
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.START);
+        tile.setPadding(dp(12), dp(12), dp(12), dp(12));
+        GradientDrawable normal = new GradientDrawable();
+        normal.setColor(0xFF2C2C2C);
+        normal.setCornerRadius(dp(12));
+        GradientDrawable pressed = new GradientDrawable();
+        pressed.setColor(0xFF3A3A3A);
+        pressed.setCornerRadius(dp(12));
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{}, normal);
+        tile.setBackground(states);
+        tile.setClickable(true);
+        tile.setFocusable(true);
+        tile.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showClipboardPanel();
+            }
+        });
+
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.ic_clipboard_24);
+        tile.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
+
+        TextView label = new TextView(this);
+        label.setText(R.string.clipboard_title);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        label.setTextColor(0xFFD8D8D8);
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        labelLp.topMargin = dp(6);
+        tile.addView(label, labelLp);
+
+        FrameLayout.LayoutParams tileLp = new FrameLayout.LayoutParams(dp(96), dp(76));
+        tileLp.leftMargin = dp(16);
+        tileLp.topMargin = dp(16);
+        panel.addView(tile, tileLp);
+        return panel;
+    }
+
+    /** 剪切板列表：真实数据，点击插入输入框并回到键盘。 */
+    private View buildClipboardPanel() {
+        FrameLayout panel = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF1F1F1F);
+        bg.setCornerRadius(dp(16));
+        panel.setBackground(bg);
+
+        FrameLayout header = new FrameLayout(this);
+        ImageView back = new ImageView(this);
+        back.setImageResource(R.drawable.ic_arrow_left_24);
+        back.setContentDescription(getString(R.string.action_back));
+        back.setClickable(true);
+        back.setFocusable(true);
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                hideClipboardPanel();
+            }
+        });
+        FrameLayout.LayoutParams backLp = new FrameLayout.LayoutParams(
+                dp(24), dp(24), Gravity.START | Gravity.CENTER_VERTICAL);
+        backLp.leftMargin = dp(16);
+        header.addView(back, backLp);
+
+        TextView title = new TextView(this);
+        title.setText(R.string.clipboard_title);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        title.setTextColor(0xFFF2F2F2);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        FrameLayout.LayoutParams titleLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.START | Gravity.CENTER_VERTICAL);
+        titleLp.leftMargin = dp(52);
+        header.addView(title, titleLp);
+
+        int max = clipboardRepository != null
+                ? clipboardRepository.maxCount() : ClipboardPrefs.DEFAULT_STORE_COUNT;
+        LinearLayout counter = new LinearLayout(this);
+        counter.setOrientation(LinearLayout.HORIZONTAL);
+        counter.setGravity(Gravity.CENTER_VERTICAL);
+        clipboardProgress = new ClipboardProgressView(this, 0, max);
+        LinearLayout.LayoutParams progressLp = new LinearLayout.LayoutParams(dp(16), dp(16));
+        progressLp.rightMargin = dp(6);
+        counter.addView(clipboardProgress, progressLp);
+        clipboardCount = new TextView(this);
+        clipboardCount.setText(getString(R.string.clipboard_count, 0, max));
+        clipboardCount.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        clipboardCount.setTextColor(0xFF8F8F8F);
+        counter.addView(clipboardCount, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        FrameLayout.LayoutParams counterLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.END | Gravity.CENTER_VERTICAL);
+        counterLp.rightMargin = dp(16);
+        header.addView(counter, counterLp);
+
+        panel.addView(header, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setClipToPadding(false);
+        clipboardList = new LinearLayout(this);
+        clipboardList.setOrientation(LinearLayout.VERTICAL);
+        clipboardList.setPadding(dp(16), dp(4), dp(16), dp(16));
+        scroll.addView(clipboardList, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        scrollLp.topMargin = dp(52);
+        panel.addView(scroll, scrollLp);
+        refreshClipboardPanel();
+        return panel;
+    }
+
+    /** 重新查询数据库并刷新列表、计数和进度环。 */
+    private void refreshClipboardPanel() {
+        if (clipboardList == null) {
+            return;
+        }
+        boolean enabled = clipboardRepository != null && clipboardRepository.isEnabled();
+        int max = clipboardRepository != null
+                ? clipboardRepository.maxCount() : ClipboardPrefs.DEFAULT_STORE_COUNT;
+        boolean ready = enabled && clipboardRepository.isReady();
+        int count = ready ? clipboardRepository.count() : 0;
+        List<ClipboardEntry> entries = ready
+                ? clipboardRepository.list(100) : new ArrayList<ClipboardEntry>();
+
+        if (clipboardCount != null) {
+            clipboardCount.setText(getString(R.string.clipboard_count, count, max));
+        }
+        if (clipboardProgress != null) {
+            clipboardProgress.setProgress(count, max);
+        }
+
+        clipboardList.removeAllViews();
+        if (!enabled) {
+            addClipboardMessage(R.string.clipboard_disabled);
+            return;
+        }
+        if (!ready) {
+            addClipboardMessage(R.string.clipboard_unavailable);
+            return;
+        }
+        if (entries.isEmpty()) {
+            addClipboardMessage(R.string.clipboard_empty);
+            return;
+        }
+        for (int i = 0; i < entries.size(); i++) {
+            addClipboardRow(entries.get(i), i > 0);
+        }
+    }
+
+    private void addClipboardMessage(int resId) {
+        TextView empty = new TextView(this);
+        empty.setText(resId);
+        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        empty.setTextColor(0xFF8A8A8A);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(0, dp(24), 0, 0);
+        clipboardList.addView(empty, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void addClipboardRow(final ClipboardEntry entry, boolean withMargin) {
+        boolean multiline = entry.content.indexOf('\n') >= 0;
+        TextView row = new TextView(this);
+        row.setText(entry.content);
+        row.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        row.setTextColor(0xFFEDEDED);
+        row.setSingleLine(!multiline);
+        row.setMaxLines(multiline ? 2 : 1);
+        row.setEllipsize(TextUtils.TruncateAt.END);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setLineSpacing(dp(2), 1f);
+        row.setPadding(dp(16), multiline ? dp(6) : 0, dp(16), multiline ? dp(6) : 0);
+        GradientDrawable rowBg = new GradientDrawable();
+        rowBg.setColor(0xFF2A2A2A);
+        rowBg.setCornerRadius(dp(10));
+        row.setBackground(rowBg);
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                insertClipboardText(entry.content);
+            }
+        });
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(multiline ? 56 : 36));
+        if (withMargin) {
+            rowLp.topMargin = dp(6);
+        }
+        clipboardList.addView(row, rowLp);
+    }
+
+    /** 点击剪贴板条目：插入输入框，关闭面板，回到正常键盘。 */
+    private void insertClipboardText(String text) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        if (rimeComposing) {
+            commitRimeRaw();
+        } else if (composing.length() > 0) {
+            finishComposition(true);
+        }
+        commitText(text);
+        hideClipboardPanel();
+        if (functionPanel != null) {
+            functionPanel.setVisibility(View.GONE);
+        }
+        if (keyboardView != null) {
+            keyboardView.setVisibility(View.VISIBLE);
+        }
+        updateReadout();
+        Log.i(TAG, "clipboard inserted len=" + text.length());
+    }
+
+    private void toggleFunctionPanel() {
+        if (functionPanel == null || keyboardView == null) {
+            return;
+        }
+        if (functionPanel.getVisibility() == View.VISIBLE) {
+            functionPanel.setVisibility(View.GONE);
+            keyboardView.setVisibility(View.VISIBLE);
+        } else {
+            if (variantPopup != null) {
+                variantPopup.hide();
+            }
+            if (cursorScrubber != null) {
+                cursorScrubber.hide();
+            }
+            keyboardView.setVisibility(View.GONE);
+            functionPanel.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void showClipboardPanel() {
+        if (clipboardPanel != null) {
+            clipboardPanel.setVisibility(View.VISIBLE);
+            refreshClipboardPanel();
+        }
+    }
+
+    private void hideClipboardPanel() {
+        if (clipboardPanel != null) {
+            clipboardPanel.setVisibility(View.GONE);
+        }
+    }
+
+    private void resetFunctionPanels() {
+        if (keyboardView != null) {
+            keyboardView.setVisibility(View.VISIBLE);
+        }
+        if (functionPanel != null) {
+            functionPanel.setVisibility(View.GONE);
+        }
+        if (clipboardPanel != null) {
+            clipboardPanel.setVisibility(View.GONE);
+        }
     }
 
     private TextView makeReadoutText() {
@@ -506,6 +952,12 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
             out = mapPunctuation(out);
         }
         commitText(out);
+    }
+
+    @Override
+    public void onSlideUndo(Key key) {
+        Log.d(TAG, "slide undo=" + (key == null ? "?" : key.label));
+        handleBackspace();
     }
 
     @Override
@@ -1074,6 +1526,7 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
             }
             pinyinTag.setText(tag);
             pinyinTag.setTextColor(0xFFDDDDDD);
+            postReadoutFadeUpdate();
             return;
         }
 
@@ -1102,6 +1555,7 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
         caretView.setVisibility(View.VISIBLE);
         startCaretBlink();
         scrollReadoutToCaret();
+        postReadoutFadeUpdate();
     }
 
     private String textBeforeCursor() {
@@ -1280,6 +1734,7 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
         }
         Log.d(TAG, "render candidates=" + candidates.size()
                 + " views=" + suggestionList.getChildCount());
+        postReadoutFadeUpdate();
     }
 
     private void setSuggestionLoading() {
@@ -1295,6 +1750,7 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
         tv.setPadding(dp(12), 0, dp(12), 0);
         suggestionList.addView(tv, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)));
+        postReadoutFadeUpdate();
     }
 
     private void updateSuggestionPlaceholder() {
