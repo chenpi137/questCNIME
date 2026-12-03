@@ -215,7 +215,7 @@ APK 申请：
 - 首次 Rime deploy 较慢（词库约 50MB，索引编译需要时间）
 - 剪贴板模块依赖 SQLCipher / AndroidX SQLite / Kotlin 运行时，首次构建需运行
   `./scripts/fetch-sqlcipher.sh`
-- 剪贴板列表 UI 最多渲染最近 100 条，数据库按储存上限保留全部
+- 剪贴板列表按储存上限分批渲染，滚动到底或点「加载更多」继续加载
 - 项目未使用 Gradle，构建依赖 Android SDK build-tools 的具体版本
 
 ## 许可证

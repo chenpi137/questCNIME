@@ -179,10 +179,14 @@ final class ClipboardRepository {
     }
 
     List<ClipboardEntry> list(int limit) {
+        return list(limit, 0);
+    }
+
+    List<ClipboardEntry> list(int limit, int offset) {
         if (!isReady()) {
             return Collections.emptyList();
         }
-        return database.list(Math.min(limit, maxCount()));
+        return database.list(Math.min(limit, maxCount()), offset);
     }
 
     int count() {

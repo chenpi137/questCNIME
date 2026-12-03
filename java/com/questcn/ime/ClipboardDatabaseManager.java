@@ -219,15 +219,20 @@ final class ClipboardDatabaseManager {
     }
 
     synchronized List<ClipboardEntry> list(int limit) {
+        return list(limit, 0);
+    }
+
+    synchronized List<ClipboardEntry> list(int limit, int offset) {
         List<ClipboardEntry> entries = new ArrayList<>();
         if (!isOpen() || limit <= 0) {
             return entries;
         }
+        int safeOffset = Math.max(0, offset);
         try {
             Cursor cursor = database.rawQuery(
                     "SELECT id, content, created_at, is_favorite FROM " + TABLE
-                            + " ORDER BY created_at DESC LIMIT ?",
-                    new String[]{String.valueOf(limit)});
+                            + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                    new String[]{String.valueOf(limit), String.valueOf(safeOffset)});
             try {
                 while (cursor.moveToNext()) {
                     entries.add(new ClipboardEntry(

@@ -89,9 +89,14 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
     private KeyboardView keyboardView;
     private View functionPanel;
     private View clipboardPanel;
+    private ScrollView clipboardScroll;
     private LinearLayout clipboardList;
+    private View clipboardFooter;
     private TextView clipboardCount;
     private ClipboardProgressView clipboardProgress;
+    private int clipboardShown;
+    private int clipboardTotal;
+    private static final int CLIPBOARD_PAGE_SIZE = 100;
     private ClipboardRepository clipboardRepository;
     private ClipboardMonitor clipboardMonitor;
     private VariantPopupView variantPopup;
@@ -715,6 +720,21 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
         ScrollView scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setClipToPadding(false);
+        clipboardScroll = scroll;
+        scroll.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+            @Override
+            public void onScrollChange(View v, int scrollX, int scrollY,
+                                       int oldScrollX, int oldScrollY) {
+                if (clipboardShown >= clipboardTotal || clipboardScroll == null) {
+                    return;
+                }
+                View child = clipboardScroll.getChildAt(0);
+                if (child != null && scrollY + clipboardScroll.getHeight()
+                        >= child.getHeight() - dp(80)) {
+                    loadClipboardPage();
+                }
+            }
+        });
         clipboardList = new LinearLayout(this);
         clipboardList.setOrientation(LinearLayout.VERTICAL);
         clipboardList.setPadding(dp(16), dp(4), dp(16), dp(16));
@@ -738,8 +758,8 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
                 ? clipboardRepository.maxCount() : ClipboardPrefs.DEFAULT_STORE_COUNT;
         boolean ready = enabled && clipboardRepository.isReady();
         int count = ready ? clipboardRepository.count() : 0;
-        List<ClipboardEntry> entries = ready
-                ? clipboardRepository.list(100) : new ArrayList<ClipboardEntry>();
+        clipboardShown = 0;
+        clipboardTotal = count;
 
         if (clipboardCount != null) {
             clipboardCount.setText(getString(R.string.clipboard_count, count, max));
@@ -749,6 +769,7 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
         }
 
         clipboardList.removeAllViews();
+        removeClipboardFooter();
         if (!enabled) {
             addClipboardMessage(R.string.clipboard_disabled);
             return;
@@ -757,12 +778,61 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
             addClipboardMessage(R.string.clipboard_unavailable);
             return;
         }
-        if (entries.isEmpty()) {
+        if (count <= 0) {
             addClipboardMessage(R.string.clipboard_empty);
             return;
         }
+        loadClipboardPage();
+    }
+
+    /** 分批加载；滚动到底或点“加载更多”继续，直到全部条目/储存上限。 */
+    private void loadClipboardPage() {
+        if (clipboardList == null || clipboardRepository == null
+                || !clipboardRepository.isReady()) {
+            return;
+        }
+        if (clipboardShown >= clipboardTotal) {
+            removeClipboardFooter();
+            return;
+        }
+        removeClipboardFooter();
+        int batch = Math.min(CLIPBOARD_PAGE_SIZE, clipboardTotal - clipboardShown);
+        List<ClipboardEntry> entries = clipboardRepository.list(batch, clipboardShown);
+        if (entries.isEmpty()) {
+            return;
+        }
         for (int i = 0; i < entries.size(); i++) {
-            addClipboardRow(entries.get(i), i > 0);
+            addClipboardRow(entries.get(i), clipboardShown + i > 0);
+        }
+        clipboardShown += entries.size();
+        if (clipboardShown < clipboardTotal) {
+            addClipboardFooter();
+        }
+    }
+
+    private void addClipboardFooter() {
+        TextView more = new TextView(this);
+        more.setText(R.string.clipboard_load_more);
+        more.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        more.setTextColor(0xFF8A8A8A);
+        more.setGravity(Gravity.CENTER);
+        more.setClickable(true);
+        more.setFocusable(true);
+        more.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                loadClipboardPage();
+            }
+        });
+        clipboardFooter = more;
+        clipboardList.addView(more, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
+    }
+
+    private void removeClipboardFooter() {
+        if (clipboardFooter != null && clipboardList != null) {
+            clipboardList.removeView(clipboardFooter);
+            clipboardFooter = null;
         }
     }
 
