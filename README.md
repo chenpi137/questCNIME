@@ -18,7 +18,9 @@ Quest 原生 VrShell 键盘实现；中文输入核心使用 **Rime（librime）
 - 长按空格左右拖动：空格上方浮出光标滑轨，白球跟随手指，光标按滑动方向前进/后退
 - Rime 中文输入：拼音候选、emoji、中英混输、符号页、候选翻页
 - 首次启动 OOBE：免责声明 / 用户协议 → 启用输入法并初始化词库 → 选择输入法
-- 设置页：高级设置、关于、检查更新（读取 GitHub 最新 Release 的版本号）
+- 设置页：高级设置、功能设置、关于、检查更新（读取 GitHub 最新 Release 的版本号）
+- 功能设置：键盘滑动输入（首键/停留确认/白色刀锋轨迹）与剪切板（SQLCipher 加密历史、点击上屏）
+- 读显栏右侧功能按钮：打开功能面板；读显文字超出时右侧渐隐
 - OOBE 第 1 步强制打开 **Android 原生设置**（`com.android.settings`），而不是 Quest 设置
 - 按键音走系统 `SpatialMediaManager` 空间音频事件；服务不可用时退回 Android 系统按键音
 - 仅在“检查更新”时请求 GitHub Releases 版本元数据；不收集、不上传输入内容
@@ -26,7 +28,7 @@ Quest 原生 VrShell 键盘实现；中文输入核心使用 **Rime（librime）
 
 ## 当前状态
 
-- 版本：**1.2.0**（versionCode 5）
+- 版本：**1.2.1**（versionCode 6）
 - 更新日志：[CHANGELOG.md](CHANGELOG.md)
 - 目标设备：Quest 3S / Quest 3，Android 14（arm64-v8a）
 - 已在 Quest 3S 上验证：安装、IME 启用/切换、键盘弹出、Rime 候选、上屏、OOBE 页面启动
@@ -35,6 +37,7 @@ Quest 原生 VrShell 键盘实现；中文输入核心使用 **Rime（librime）
 - 长按空格拖光标已通过实机注入验证：logcat 可见 `space scrub start/end` 与
   `caret selection`，松手不插入空格；点击输入框文字同样能改变 selection
 - 键盘窗口：`780x355`（状态栏 56dp + 键盘 216dp + 上下 4dp 边距）
+- 1.2.1 新增的滑动输入、功能面板与剪贴板交互尚未完成实机回归（构建/安装通过）
 
 ## 快速开始
 
@@ -82,6 +85,12 @@ CYIME_APK=/path/to/CyIME-1.15.106-arm64-v8a.apk ./scripts/fetch-libs.sh
 HTTPS_PROXY=http://127.0.0.1:7897 ./scripts/fetch-libs.sh
 ```
 
+剪贴板加密模块还需要 SQLCipher / AndroidX SQLite / Kotlin 运行时（同样不入库）：
+
+```bash
+./scripts/fetch-sqlcipher.sh
+```
+
 ### 3. 构建
 
 ```bash
@@ -93,8 +102,9 @@ HTTPS_PROXY=http://127.0.0.1:7897 ./scripts/fetch-libs.sh
 `build.sh` 的流程与 Gradle 无关：
 
 1. `aapt2 compile/link` 编译资源、合并 manifest、打包 `assets/`
-2. `javac` 编译 Java 源码（`-source 8 -target 8`，`android.jar` 作为 bootclasspath）
-3. `d8` 生成 `classes.dex`
+2. `javac` 编译 Java 源码（`-source 8 -target 8`，`android.jar` 作为 bootclasspath，
+   classpath 含 SQLCipher / AndroidX SQLite / Kotlin 运行时 jar）
+3. `d8` 生成 `classes.dex`（包含上述 jar）
 4. Python `zipfile` 把 `classes.dex` 和 `libs/arm64-v8a/*.so` 追加进 APK
 5. `zipalign` 对齐
 6. `apksigner` 签名
@@ -203,6 +213,9 @@ APK 申请：
   `performHapticFeedback`，无法保证手柄震动
 - 键盘音依赖 Quest 系统空间音频服务；非 Quest 设备上会退回系统按键音
 - 首次 Rime deploy 较慢（词库约 50MB，索引编译需要时间）
+- 剪贴板模块依赖 SQLCipher / AndroidX SQLite / Kotlin 运行时，首次构建需运行
+  `./scripts/fetch-sqlcipher.sh`
+- 剪贴板列表 UI 最多渲染最近 100 条，数据库按储存上限保留全部
 - 项目未使用 Gradle，构建依赖 Android SDK build-tools 的具体版本
 
 ## 许可证
