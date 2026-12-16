@@ -179,8 +179,9 @@ adb shell ime set com.questcn.ime/.QuestImeService
   定位光标。长按空格 340ms 弹出 `CursorScrubberView`，左右拖动时白球跟随手指，
   每 8dp 移动一个字符；滑轨贴到最左/最右后每 80ms 继续移动一个字符，直到文本
   头/尾。松手后不插入空格；拼音组合输入期间不进入该模式。
-- **候选条**：组合输入时输入框隐藏，候选条从左侧重新排布（不会继承状态栏的横向
-  滚动位置）；选完候选后输入框回到光标位置。
+- **候选条**：Rime 候选按页显示（每页 9 个），超过一页时右侧出现 `‹` / `›` 翻页
+  按钮访问其余候选；组合输入时输入框隐藏，候选条从左侧重新排布（不会继承状态栏的
+  横向滚动位置）；选完候选后输入框回到光标位置。
 - **IME**：`QuestImeService` 继承 `InputMethodService`，通过
   `InputConnection.setComposingText/commitText` 与宿主交互
 - **Rime**：`RimeCore` 单例负责复制 assets、首次 deploy、会话/候选/上屏；

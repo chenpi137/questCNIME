@@ -234,4 +234,26 @@ public final class RimeCore {
                     ? new RimeCandidate[0] : result.candidates;
         }
     }
+
+    public RimeProcessResult pageDown() {
+        return changePage(true);
+    }
+
+    public RimeProcessResult pageUp() {
+        return changePage(false);
+    }
+
+    /** 翻一页并返回翻页后的完整快照；无法翻页时返回 null。 */
+    private RimeProcessResult changePage(boolean down) {
+        if (!ready) {
+            return null;
+        }
+        synchronized (lock) {
+            boolean changed = down ? engine.pageDown() : engine.pageUp();
+            if (!changed) {
+                return null;
+            }
+            return engine.getProcessResult(true);
+        }
+    }
 }

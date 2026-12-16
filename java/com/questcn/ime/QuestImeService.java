@@ -82,6 +82,8 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
     private volatile boolean rimeReady;
     private boolean rimeComposing;
     private boolean rimeCandidateMode;
+    private boolean rimeHasPrevPage;
+    private boolean rimeHasNextPage;
     private String rimeInput = "";
     private String rimePreedit = "";
 
@@ -111,6 +113,8 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
     private String readoutBefore = "";
     private String readoutAfter = "";
     private TextView pinyinTag;
+    private TextView candidatePrevButton;
+    private TextView candidateNextButton;
     private boolean scrubbing;
     private boolean caretBlinkOn = true;
     private float scrubAccumPx;
@@ -531,8 +535,8 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
         FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(32), Gravity.BOTTOM);
         scrollLp.leftMargin = dp(16);
-        // 右侧留出功能按钮和渐隐区的空间，长文本不会被图标盖住。
-        scrollLp.rightMargin = dp(48);
+        // 右侧留出功能按钮、候选翻页按钮和渐隐区的空间，长文本不会被图标盖住。
+        scrollLp.rightMargin = dp(110);
         scrollLp.bottomMargin = dp(4);
         bar.addView(fieldScroll, scrollLp);
 
@@ -559,10 +563,45 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
         readoutFade.setBackground(fadeDrawable);
         readoutFade.setVisibility(View.INVISIBLE);
         FrameLayout.LayoutParams fadeLp = new FrameLayout.LayoutParams(
-                dp(64), dp(32), Gravity.BOTTOM | Gravity.END);
-        fadeLp.rightMargin = dp(48);
+                dp(48), dp(32), Gravity.BOTTOM | Gravity.END);
+        fadeLp.rightMargin = dp(110);
         fadeLp.bottomMargin = dp(4);
         bar.addView(readoutFade, fadeLp);
+
+        // 候选翻页：Rime 每页只返回 9 个候选，用这两个按钮访问其余候选。
+        candidatePrevButton = buildCandidatePageButton(
+                R.string.candidate_prev_page, "‹");
+        FrameLayout.LayoutParams prevLp = new FrameLayout.LayoutParams(
+                dp(28), dp(32), Gravity.BOTTOM | Gravity.END);
+        prevLp.rightMargin = dp(76);
+        prevLp.bottomMargin = dp(4);
+        candidatePrevButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (keyboardView != null) {
+                    keyboardView.hapticSelect();
+                }
+                flipRimePage(false);
+            }
+        });
+        bar.addView(candidatePrevButton, prevLp);
+
+        candidateNextButton = buildCandidatePageButton(
+                R.string.candidate_next_page, "›");
+        FrameLayout.LayoutParams nextLp = new FrameLayout.LayoutParams(
+                dp(28), dp(32), Gravity.BOTTOM | Gravity.END);
+        nextLp.rightMargin = dp(46);
+        nextLp.bottomMargin = dp(4);
+        candidateNextButton.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (keyboardView != null) {
+                    keyboardView.hapticSelect();
+                }
+                flipRimePage(true);
+            }
+        });
+        bar.addView(candidateNextButton, nextLp);
 
         // 功能按钮：先做 UI，面板与剪切板功能后续接入。
         ImageView functionButton = new ImageView(this);
@@ -1339,6 +1378,8 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
         }
         rimeComposing = !rimeInput.isEmpty();
         rimeCandidateMode = rimeComposing && !candidates.isEmpty();
+        rimeHasNextPage = rimeComposing && result.hasNextPage;
+        rimeHasPrevPage = rimeComposing && result.hasPrevPage;
         if (rimeComposing) {
             if (ic != null) {
                 ic.setComposingText(rimePreedit, 1);
@@ -1350,6 +1391,8 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
             candidates.clear();
             rimeCandidateIndices.clear();
             rimeCandidateMode = false;
+            rimeHasNextPage = false;
+            rimeHasPrevPage = false;
         }
         updateReadout();
         renderCandidates();
@@ -1358,6 +1401,8 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
     private void resetRimeFields() {
         rimeComposing = false;
         rimeCandidateMode = false;
+        rimeHasPrevPage = false;
+        rimeHasNextPage = false;
         rimeInput = "";
         rimePreedit = "";
         rimeCandidateIndices.clear();
@@ -1417,6 +1462,25 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
             updateReadout();
             renderCandidates();
         }
+    }
+
+    /** 翻阅 Rime 候选页；结果沿用当前组合输入与候选选择索引。 */
+    private void flipRimePage(boolean next) {
+        if (rime == null || !rimeReady || !rimeComposing) {
+            return;
+        }
+        if (next ? !rimeHasNextPage : !rimeHasPrevPage) {
+            return;
+        }
+        RimeProcessResult result = next ? rime.pageDown() : rime.pageUp();
+        if (result == null) {
+            Log.w(TAG, "rime page " + (next ? "down" : "up") + " rejected");
+            return;
+        }
+        Log.d(TAG, "rime page " + (next ? "down" : "up")
+                + " candidates=" + (result.candidates == null ? 0 : result.candidates.length)
+                + " next=" + result.hasNextPage + " prev=" + result.hasPrevPage);
+        applyRimeResult(result, getCurrentInputConnection(), false);
     }
 
     private void selectCandidateAt(int index, String text) {
@@ -1580,6 +1644,8 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
         candidates.clear();
         rimeCandidateIndices.clear();
         rimeCandidateMode = false;
+        rimeHasPrevPage = false;
+        rimeHasNextPage = false;
         if (chinese && composing.length() > 0 && engine.isReady()) {
             candidates.addAll(engine.query(composing.toString(), MAX_CANDIDATES));
         }
@@ -1798,6 +1864,9 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
             return;
         }
         suggestionList.removeAllViews();
+        boolean showPrev = rimeCandidateMode && rimeHasPrevPage;
+        boolean showNext = rimeCandidateMode && rimeHasNextPage;
+        updateCandidatePagingButtons(showPrev, showNext);
         for (int i = 0; i < candidates.size(); i++) {
             final int index = i;
             final String candidate = candidates.get(i);
@@ -1808,7 +1877,7 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
             tv.setGravity(Gravity.CENTER);
             tv.setSingleLine(true);
             tv.setMinWidth(dp(48));
-            tv.setPadding(dp(12), 0, dp(12), 0);
+            tv.setPadding(dp(6), 0, dp(6), 0);
             tv.setBackgroundResource(R.drawable.candidate_bg);
             tv.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -1823,8 +1892,34 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
                     ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)));
         }
         Log.d(TAG, "render candidates=" + candidates.size()
-                + " views=" + suggestionList.getChildCount());
+                + " views=" + suggestionList.getChildCount()
+                + " prev=" + showPrev + " next=" + showNext);
         postReadoutFadeUpdate();
+    }
+
+    private TextView buildCandidatePageButton(int contentDescRes, String symbol) {
+        TextView tv = new TextView(this);
+        tv.setText(symbol);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        tv.setTextColor(0xFFF2F2F2);
+        tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
+        tv.setPadding(0, 0, 0, 0);
+        tv.setBackgroundResource(R.drawable.candidate_bg);
+        tv.setClickable(true);
+        tv.setFocusable(true);
+        tv.setContentDescription(getString(contentDescRes));
+        tv.setVisibility(View.INVISIBLE);
+        return tv;
+    }
+
+    private void updateCandidatePagingButtons(boolean showPrev, boolean showNext) {
+        if (candidatePrevButton != null) {
+            candidatePrevButton.setVisibility(showPrev ? View.VISIBLE : View.INVISIBLE);
+        }
+        if (candidateNextButton != null) {
+            candidateNextButton.setVisibility(showNext ? View.VISIBLE : View.INVISIBLE);
+        }
     }
 
     private void setSuggestionLoading() {
@@ -1832,6 +1927,7 @@ public class QuestImeService extends InputMethodService implements KeyboardView.
             return;
         }
         suggestionList.removeAllViews();
+        updateCandidatePagingButtons(false, false);
         TextView tv = new TextView(this);
         tv.setText(R.string.loading_dict);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
