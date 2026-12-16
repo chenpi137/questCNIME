@@ -28,7 +28,7 @@ Quest 原生 VrShell 键盘实现；中文输入核心使用 **Rime（librime）
 
 ## 当前状态
 
-- 版本：**1.2.1**（versionCode 6）
+- 版本：**1.2.2**（versionCode 7）
 - 更新日志：[CHANGELOG.md](CHANGELOG.md)
 - 目标设备：Quest 3S / Quest 3，Android 14（arm64-v8a）
 - 已在 Quest 3S 上验证：安装、IME 启用/切换、键盘弹出、Rime 候选、上屏、OOBE 页面启动
